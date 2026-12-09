@@ -2,6 +2,8 @@
 
 В MuJoCo манипулятор Franka Panda учится переносить куб к цели. За основу взят [учебный проект Практикума](https://git.sourcecraft.dev/practicum/ap-physicalai-1) в ревизии `70ea0fe0e039846126bd0f87f38738b710a0d515`.
 
+[Итоги пяти экспериментов и проверка гипотезы](RESULTS.md).
+
 ## Обучение
 
 Откройте [`train.ipynb` в Google Colab](https://colab.research.google.com/github/Maxishoo/RoboHand/blob/main/train.ipynb) и выберите среду выполнения с GPU. Baseline использует 4096 параллельных сред, 1001 итерацию и seed `1`. В каждом опыте меняется один параметр из таблицы.
