@@ -11,6 +11,8 @@ import json
 import os
 import time
 from datetime import datetime
+from pathlib import Path
+from zipfile import is_zipfile
 
 from device_utils import (
     apply_mjx_overrides_to_playground_cfg,
@@ -30,6 +32,37 @@ from config import ENV_NAME, build_runner_cfg
 jax.config.update("jax_default_matmul_precision", "highest")
 
 
+class CheckpointRunner(OnPolicyRunner):
+    previous_seconds = 0.0
+    started_at = 0.0
+
+    def save(self, path, infos=None):
+        infos = dict(infos or {}, training_seconds=self.training_seconds())
+        temporary = f"{path}.{os.getpid()}.partial"
+        super().save(temporary, infos)
+        os.replace(temporary, path)
+
+    def training_seconds(self):
+        return self.previous_seconds + time.monotonic() - self.started_at
+
+
+def write_json(path, data):
+    temporary = path.with_suffix(f".{os.getpid()}.partial")
+    temporary.write_text(json.dumps(data, indent=2, default=str) + "\n")
+    temporary.replace(path)
+
+
+def latest_checkpoint(log_dir):
+    candidates = (
+        path for path in log_dir.glob("model_*.pt")
+        if path.stem.removeprefix("model_").isdigit()
+    )
+    for path in sorted(candidates, key=lambda p: int(p.stem.removeprefix("model_")), reverse=True):
+        if path.is_file() and is_zipfile(path):
+            return path
+    return None
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Обучение PandaPickCube (RSL-RL PPO)")
     parser.add_argument("--exp_name", type=str, default=None,
@@ -40,8 +73,13 @@ def parse_args() -> argparse.Namespace:
                         help="Количество итераций обучения (default: 1001)")
     parser.add_argument("--device", type=str, default=None,
                         help="Устройство PyTorch (по умолчанию: лучший доступный cuda/mps/cpu)")
-    parser.add_argument("--resume", type=str, default=None,
-                        help="Путь к чекпоинту для продолжения обучения")
+    parser.add_argument("--log_root", type=Path, default=Path("logs"),
+                        help="Каталог для чекпоинтов и логов всех запусков")
+    resume = parser.add_mutually_exclusive_group()
+    resume.add_argument("--resume", type=Path,
+                        help="Путь к чекпоинту для дополнительного обучения")
+    resume.add_argument("--resume_latest", action="store_true",
+                        help="Продолжить последний запуск с именем --exp_name до общего числа --max_iters")
     parser.add_argument("--save_interval", type=int, default=50,
                         help="Интервал сохранения чекпоинтов (default: 50)")
     parser.add_argument("--seed", type=int, default=1,
@@ -50,22 +88,25 @@ def parse_args() -> argparse.Namespace:
                         help="Вес награды за доставку куба к цели")
     parser.add_argument("--robot_target_qpos", type=float,
                         help="Вес награды за близость к исходной позе")
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.resume_latest and not args.exp_name:
+        parser.error("--resume_latest требует --exp_name")
+    return args
 
 
-def resolve_log_dir(args) -> str:
+def resolve_log_dir(args) -> Path:
     """Возвращает директорию лога и создаёт её."""
     if args.exp_name:
         exp_name = args.exp_name
     elif args.resume:
         # Продолжаем тот же эксперимент: берём имя из пути к чекпоинту
-        exp_name = os.path.basename(os.path.dirname(os.path.abspath(args.resume)))
+        exp_name = args.resume.resolve().parent.name
     else:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         exp_name = f"{ENV_NAME}_{timestamp}"
 
-    log_dir = os.path.join("logs", exp_name)
-    os.makedirs(log_dir, exist_ok=True)
+    log_dir = args.log_root / exp_name
+    log_dir.mkdir(parents=True, exist_ok=True)
     return log_dir
 
 
@@ -92,6 +133,22 @@ def main():
         scales.box_target = args.box_target
     if args.robot_target_qpos is not None:
         scales.robot_target_qpos = args.robot_target_qpos
+    settings = {
+        "environment": ENV_NAME,
+        "seed": args.seed,
+        "num_envs": num_envs,
+        "max_iters": args.max_iters,
+        "reward_scales": scales.to_dict(),
+        "mjx_impl": env_cfg.impl,
+    }
+    checkpoint = args.resume
+    if args.resume_latest:
+        run_path = log_dir / "run.json"
+        if run_path.exists() and json.loads(run_path.read_text()) != settings:
+            raise SystemExit(f"Параметры запуска отличаются от {run_path}. Укажите другое имя эксперимента.")
+        write_json(run_path, settings)
+        checkpoint = latest_checkpoint(log_dir)
+
     raw_env = registry.load(ENV_NAME, config=env_cfg)
 
     brax_env = wrapper_torch.RSLRLBraxWrapper(
@@ -112,40 +169,37 @@ def main():
     cfg_dict["save_interval"] = args.save_interval
 
     # Сохраняем конфиг до создания runner'а (construct_algorithm делает pop на actor/critic)
-    config_path = os.path.join(log_dir, "config.json")
-    with open(config_path, "w") as f:
-        json.dump(cfg_dict, f, indent=2, default=str)
+    config_path = log_dir / "config.json"
+    write_json(config_path, cfg_dict)
     print(f"Конфиг сохранён: {config_path}")
 
-    runner = OnPolicyRunner(brax_env, cfg_dict, log_dir, device=device)
-
-    if args.resume:
-        print(f"Загрузка чекпоинта: {args.resume}")
-        runner.load(args.resume, map_location=device)
+    runner = CheckpointRunner(brax_env, cfg_dict, str(log_dir), device=device)
+    iterations = args.max_iters
+    if checkpoint:
+        print(f"Загрузка чекпоинта: {checkpoint}")
+        infos = runner.load(str(checkpoint), map_location=device) or {}
+        if args.resume_latest:
+            runner.current_learning_iteration += 1
+            runner.alg.learning_rate = runner.alg.optimizer.param_groups[0]["lr"]
+            runner.previous_seconds = infos.get("training_seconds", 0.0)
+            iterations -= runner.current_learning_iteration
+            print(f"Осталось итераций: {max(iterations, 0)}")
 
     print("=" * 60)
     print("  Начинаю обучение...")
     print("=" * 60)
     print()
 
-    t_start = time.time()
-    runner.learn(
-        num_learning_iterations=args.max_iters,
-        init_at_random_ep_len=False,
-    )
-    elapsed = time.time() - t_start
+    runner.started_at = time.monotonic()
+    if iterations > 0:
+        runner.learn(num_learning_iterations=iterations, init_at_random_ep_len=False)
+    elapsed = runner.training_seconds()
 
-    metrics_path = os.path.join(log_dir, "experiment.json")
-    with open(metrics_path, "w") as f:
-        json.dump({
-            "environment": ENV_NAME,
-            "device": torch.cuda.get_device_name(device) if device.startswith("cuda") else device,
-            "seed": args.seed,
-            "num_envs": num_envs,
-            "max_iters": args.max_iters,
-            "reward_scales": scales.to_dict(),
-            "training_seconds": elapsed,
-        }, f, indent=2)
+    write_json(log_dir / "experiment.json", {
+        **settings,
+        "device": torch.cuda.get_device_name(device) if device.startswith("cuda") else device,
+        "training_seconds": elapsed,
+    })
 
     print()
     print("=" * 60)
