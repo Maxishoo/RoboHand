@@ -37,25 +37,15 @@ RUN apt-get update && apt-get install -y \
 
 # ── PyTorch (CUDA 12) ────────────────────────────────────────
 RUN pip3 install --no-cache-dir \
-    torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+    torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
 
-# ── MuJoCo Playground + RSL-RL ───────────────────────────────
-RUN pip3 install --no-cache-dir \
-    "playground[learning]==0.1.0"
-
-RUN pip3 install --no-cache-dir --upgrade "jax[cuda12]==0.6.2"
-
-# ── Дополнительные зависимости ────────────────────────────────
-RUN pip3 install --no-cache-dir \
-    mujoco==3.5.0 \
-    mujoco-mjx==3.5.0 \
+COPY environment/requirements.txt /tmp/robohand-requirements.txt
+RUN pip3 install --no-cache-dir -r /tmp/robohand-requirements.txt \
+    "jax[cuda12]==0.6.2" \
     gymnasium[mujoco]==1.3.0 \
-    numpy==2.2.6 \
     imageio[ffmpeg]==2.37.3 \
-    pytest==9.1.1 \
-    tensorboard==2.21.0
+    pytest==9.1.1
 
-# ── Environment variables ──────────────────────────────────────
 ENV DISPLAY=:99
 ENV MUJOCO_GL=glx
 ENV NVIDIA_VISIBLE_DEVICES=all

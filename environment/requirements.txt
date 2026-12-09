@@ -1,0 +1,7 @@
+playground==0.1.0
+rsl-rl-lib==5.0.1
+tensordict==0.9.1
+mujoco==3.5.0
+mujoco-mjx[warp]==3.5.0
+numpy==2.2.6
+tensorboard==2.21.0
