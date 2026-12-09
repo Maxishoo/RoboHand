@@ -36,11 +36,10 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # ── PyTorch (CUDA 12) ────────────────────────────────────────
-RUN pip3 install --no-cache-dir \
-    torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorch.org/whl/cu124
-
 COPY environment/requirements.txt /tmp/robohand-requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/robohand-requirements.txt \
+    --extra-index-url https://download.pytorch.org/whl/cu128 \
+    torch==2.8.0+cu128 torchvision==0.23.0+cu128 \
     "jax[cuda12]==0.6.2" \
     gymnasium[mujoco]==1.3.0 \
     imageio[ffmpeg]==2.37.3 \
