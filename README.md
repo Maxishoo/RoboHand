@@ -4,6 +4,8 @@
 
 [Итоги пяти экспериментов и проверка гипотезы](RESULTS.md).
 
+[Финальные чекпоинты](https://github.com/Maxishoo/RoboHand/releases/download/practice-2/robohand-checkpoints.zip) · [метрики обучения](evidence/training.csv) · [данные всех эпизодов](evidence/episodes.csv).
+
 ## Обучение
 
 Откройте [`train.ipynb` в Google Colab](https://colab.research.google.com/github/Maxishoo/RoboHand/blob/main/train.ipynb) и выберите среду выполнения с GPU. Baseline использует 4096 параллельных сред, 1001 итерацию и seed `1`. В каждом опыте меняется один параметр из таблицы.
@@ -30,10 +32,11 @@ python3 train.py --exp_name baseline --num_envs 4096 --max_iters 1001 --save_int
 
 ## Оценка
 
-На Mac запустите CPU-контейнер через `./scripts/run_container.sh --cpu`. Распакуйте архивы экспериментов в корень проекта. В контейнере оцените последнюю модель каждого опыта на 10 эпизодах с seed `42`, подставив её путь.
+Распакуйте `robohand-checkpoints.zip` в корень проекта. Прежде чем запускать оценку, проверьте целостность файлов командой `shasum -a 256 -c evidence/checkpoints.sha256`. На Mac запустите CPU-контейнер через `./scripts/run_container.sh --cpu`. В контейнере подставьте путь к модели нужного опыта. Короткий прогон заканчивается на `model_499.pt`, остальные — на `model_1000.pt`.
 
 ```bash
-python3 inference.py --checkpoint logs/baseline/model_1000.pt --episodes 10 --seed 42 --headless
+python3 inference.py --device cpu --checkpoint logs/baseline/model_1000.pt --episodes 10 --seed 42 --headless
+python3 inference.py --device cpu --checkpoint logs/baseline/model_1000.pt --episodes 100 --seed 1000 --headless
 ```
 
-Для просмотра поведения можно запустить ту же команду без `--headless` и открыть `http://localhost:6080/vnc.html`. Время заносится из `experiment.json`, `mean_reward` берётся из лога обучения, а доля успехов — из итоговой строки инференса.
+Первая команда воспроизводит оценку по заданию, вторая — дополнительную проверку на новых начальных состояниях. Ссылки на записи одинакового эпизода для всех пяти моделей есть в [отчёте](RESULTS.md#сравнение-с-baseline). Для живого просмотра запустите ту же команду без `--headless` и откройте `http://localhost:6080/vnc.html`.

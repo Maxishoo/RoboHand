@@ -1,0 +1,6 @@
+experiment,training_seed,num_envs,iterations,last_iteration,box_target,robot_target_qpos,mean_reward,training_seconds
+baseline,1,4096,1001,1000,8,0.3,1345.13,4677
+max_iters_500,1,4096,500,499,8,0.3,1270.72,2292
+box_target_strong,1,4096,1001,1000,40,0.3,682.82,4465
+qpos_strong,1,4096,1001,1000,8,30,4536.81,4028
+box_target_weak,1,4096,1001,1000,4,0.3,950.58,4595
