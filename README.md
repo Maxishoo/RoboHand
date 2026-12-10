@@ -40,3 +40,5 @@ python3 inference.py --device cpu --checkpoint logs/baseline/model_1000.pt --epi
 ```
 
 Первая команда воспроизводит оценку по заданию, вторая — дополнительную проверку на новых начальных состояниях. Ссылки на записи одинакового эпизода для всех пяти моделей есть в [отчёте](RESULTS.md#сравнение-с-baseline). Для живого просмотра запустите ту же команду без `--headless` и откройте `http://localhost:6080/vnc.html`.
+
+Для отдельного контроля с дообучением доступны [протокол](evidence/finetune-protocol.md), [архив двух моделей](https://github.com/Maxishoo/RoboHand/releases/download/practice-2/robohand-finetune.zip) и [контрольные суммы](evidence/finetune-checkpoints.sha256). После распаковки используйте `--episodes 10 --seed 2000` с нужным `model_1029.pt` из `logs/finetune`.
